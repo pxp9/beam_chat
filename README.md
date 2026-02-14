@@ -2,6 +2,20 @@
 
 A distributed chat system built to teach GenServers, OTP, and distributed Elixir.
 
+## Your Exercise
+
+The file `lib/beam_chat/server.ex` contains a **skeleton** with all the function
+signatures, types, and detailed TODO comments — but no implementation.
+
+Your task: **implement the GenServer callbacks and helper functions** so that the
+tests pass and the chat system works end-to-end.
+
+When you're done, you can check your work against the `solution` branch:
+
+```bash
+git diff main..solution -- lib/beam_chat/server.ex
+```
+
 ## Architecture
 
 ```
@@ -20,90 +34,93 @@ A distributed chat system built to teach GenServers, OTP, and distributed Elixir
   └─────────────────────┘
 ```
 
-## Quick Start
+## Step-by-Step Guide
 
-Open **3 terminal windows** and `cd` into the `beam_chat` directory.
+### Step 1: Read the existing code
 
-### Terminal 1 -- Start the Server
+Before writing anything, read these files to understand how the system works:
 
-```bash
-./start_server.sh
-```
+1. **`lib/beam_chat/server.ex`** — Read the Client API functions (already done).
+   They tell you exactly what messages each callback will receive.
+2. **`lib/beam_chat/client.ex`** — See how the client joins, sends messages,
+   and handles incoming `{:new_message, msg}` tuples.
+3. **`test/beam_chat_test.exs`** — The tests define the expected behavior.
 
-Or manually:
-```bash
-BEAM_CHAT_MODE=server elixir --name server@127.0.0.1 --cookie beam_chat -S mix run --no-halt
-```
+### Step 2: Implement the helpers first
 
-### Terminal 2 -- Start Client "Alice"
+Start with the private functions at the bottom of `server.ex`:
 
-```bash
-./start_client.sh Alice
-```
+1. `build_message/2` — Build a `%{user: ..., text: ..., timestamp: ...}` map
+2. `find_client/2` — Search a MapSet for a tuple matching a PID
+3. `already_joined?/2` — Check if a PID is in the clients MapSet
+4. `broadcast/2` — Send a message to every client PID
 
-### Terminal 3 -- Start Client "Bob"
+### Step 3: Implement the callbacks
 
-```bash
-./start_client.sh Bob
-```
+Work through these in order:
 
-Now type a message in Alice's terminal and press Enter -- it will appear in both terminals instantly.
+1. `init/1` — Set up the initial state
+2. `handle_call(:get_history, ...)` — Return the history (easiest callback)
+3. `handle_call({:join, username}, ...)` — Join logic with monitoring
+4. `handle_cast({:send_message, ...}, ...)` — Message relay
+5. `handle_cast({:leave, ...}, ...)` — Graceful disconnect
+6. `handle_info({:DOWN, ...}, ...)` — Crash detection
 
-### Commands
-
-- Type any text and press **Enter** to send a message
-- `/help` -- Show available commands
-- `/quit` -- Leave the chat
-
-## What You'll Learn
-
-### 1. GenServer Basics (`lib/beam_chat/server.ex`)
-- **State management:** The server holds a map with `:clients` and `:history`
-- **`handle_call`:** Synchronous -- used for `join/1` (returns history) and `get_history/0`
-- **`handle_cast`:** Asynchronous -- used for `send_message/1` and `leave/0` (fire-and-forget)
-- **`handle_info`:** Handles `:DOWN` messages from monitored processes (crash detection)
-
-### 2. Process Communication (`lib/beam_chat/client.ex`)
-- **`send/2`:** The server uses raw message passing to push updates to clients
-- **`Process.monitor/1`:** The server monitors clients so it knows when they crash
-- **Retry logic:** The client retries connecting if the server isn't ready yet
-
-### 3. Distributed Elixir
-- **`Node.connect/1`:** How two BEAM nodes find each other
-- **`{:global, name}`:** Global process registration across nodes
-- **Cookies:** Shared secret for node authentication
-
-### 4. Supervision (`lib/beam_chat/application.ex`)
-- The `Application` module starts the server under a supervisor
-- If the server crashes, the supervisor restarts it automatically
-
-## Running Tests
+### Step 4: Run the tests
 
 ```bash
 mix test
 ```
 
-The tests cover:
-- Joining and duplicate join prevention
-- Message broadcasting to multiple clients
-- Graceful leave notifications
-- Crash detection via process monitors
+All 6 tests should pass.
+
+### Step 5: Try it for real
+
+```bash
+# Terminal 1 — Server
+./start_server.sh
+
+# Terminal 2 — Alice
+./start_client.sh Alice
+
+# Terminal 3 — Bob
+./start_client.sh Bob
+```
+
+## Key Concepts
+
+### `handle_call` vs `handle_cast` vs `handle_info`
+
+| Callback | Triggered by | Returns | Use when |
+|----------|-------------|---------|----------|
+| `handle_call` | `GenServer.call/2` | `{:reply, value, state}` | You need a response |
+| `handle_cast` | `GenServer.cast/2` | `{:noreply, state}` | Fire-and-forget |
+| `handle_info` | `send/2` or system | `{:noreply, state}` | External/unexpected messages |
+
+### Process Monitoring
+
+```elixir
+ref = Process.monitor(pid)    # Start watching a process
+Process.demonitor(ref, [:flush])  # Stop watching
+# If pid dies -> you receive {:DOWN, ref, :process, pid, reason}
+```
 
 ## File Guide
 
-| File | What it teaches |
-|------|----------------|
-| `lib/beam_chat/server.ex` | Core GenServer: state, call, cast, info, monitors |
-| `lib/beam_chat/client.ex` | GenServer as a client: connecting, receiving pushes |
-| `lib/beam_chat/tui.ex` | I/O, ANSI codes, separating UI from logic |
-| `lib/beam_chat/application.ex` | OTP Application, supervision trees |
-| `lib/beam_chat.ex` | Entry point, distributed node connection |
-| `test/beam_chat_test.exs` | Testing GenServers with spawn + assert_receive |
+| File | Status | What it teaches |
+|------|--------|----------------|
+| `lib/beam_chat/server.ex` | **TODO** | Core GenServer: state, call, cast, info, monitors |
+| `lib/beam_chat/client.ex` | Done | GenServer as a client: connecting, receiving pushes |
+| `lib/beam_chat/tui.ex` | Done | I/O, ANSI codes, separating UI from logic |
+| `lib/beam_chat/application.ex` | Done | OTP Application, supervision trees |
+| `lib/beam_chat.ex` | Done | Entry point, distributed node connection |
+| `test/beam_chat_test.exs` | Done | Testing GenServers with spawn + assert_receive |
 
-## Exercises for the Student
+## Bonus Exercises
 
-1. **Add `/users` command** -- Query the server for the list of connected usernames
-2. **Add private messages** -- Implement `/msg Bob Hey there!` to send only to Bob
-3. **Add a message limit** -- Only keep the last 100 messages in history
-4. **Add timestamps display** -- Show relative time ("2 min ago") instead of absolute
-5. **Handle server crash** -- What happens to clients when the server dies? Add reconnect logic
+Once you finish the server, try these extensions:
+
+1. **Add `/users` command** — Query the server for the list of connected usernames
+2. **Add private messages** — Implement `/msg Bob Hey there!` to send only to Bob
+3. **Add a message limit** — Only keep the last 100 messages in history
+4. **Handle server crash** — What happens to clients when the server dies? Add reconnect logic

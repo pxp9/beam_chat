@@ -7,18 +7,41 @@ defmodule BeamChat.Server do
   - When a client sends a message, the server broadcasts it to all connected clients.
   - The server keeps a history of messages so new clients can see past conversation.
 
-  ## Teaching Points
+  ## Your Task
 
-  - **State:** The server's state is a map with `:clients` (MapSet of PIDs) and `:history` (list of messages).
-  - **`handle_call`:** Used for synchronous operations like fetching history.
-  - **`handle_cast`:** Used for fire-and-forget operations like posting a message.
-  - **`handle_info`:** Used to detect when a client process crashes (via `Process.monitor/1`).
+  Implement the server callbacks below. The Client API functions are already
+  done for you — they show you exactly what messages the GenServer will receive.
+
+  ## State Structure
+
+  The server state should be a map with two keys:
+
+      %{
+        clients: MapSet.new(),   # A MapSet of {pid, monitor_ref, username} tuples
+        history: []              # A list of message maps
+      }
+
+  Each message map looks like:
+
+      %{user: "Alice", text: "Hello!", timestamp: ~U[2024-01-01 12:00:00Z]}
+
+  ## Hints
+
+  - Use `Process.monitor/1` when a client joins so you get a `:DOWN` message if they crash.
+  - Use `Process.demonitor/2` with `[:flush]` when a client leaves gracefully.
+  - Use `send/2` to push messages to client PIDs.
+  - The `{:join, username}` call receives `{pid, _tag}` as the `from` argument —
+    that's the PID of the process that called `GenServer.call`.
+  - Return `{:reply, value, new_state}` from `handle_call`.
+  - Return `{:noreply, new_state}` from `handle_cast` and `handle_info`.
   """
 
   use GenServer
 
   # ---------------------------------------------------------------------------
   # Client API — these functions run in the CALLER's process
+  # These are DONE. Don't modify them. Read them to understand what messages
+  # your callbacks will receive.
   # ---------------------------------------------------------------------------
 
   @doc """
@@ -64,127 +87,140 @@ defmodule BeamChat.Server do
   end
 
   # ---------------------------------------------------------------------------
-  # Server Callbacks — these functions run inside the GenServer process
+  # Server Callbacks — YOUR TASK: implement these functions
   # ---------------------------------------------------------------------------
 
+  # TODO: Initialize the server state.
+  #
+  # The state should be a map with:
+  #   - :clients -> an empty MapSet (will hold {pid, monitor_ref, username} tuples)
+  #   - :history -> an empty list (will hold message maps)
+  #
+  # Return: {:ok, state}
   @impl true
   def init(:ok) do
-    state = %{
-      # MapSet of {pid, monitor_ref, username}
-      clients: MapSet.new(),
-      # List of %{user: String.t(), text: String.t(), timestamp: DateTime.t()}
-      history: []
-    }
-
-    IO.puts("[Server] Chat server started!")
-    {:ok, state}
+    raise "TODO: implement init/1"
   end
 
+  # TODO: Handle a client joining the chat.
+  #
+  # 1. Check if the PID has already joined (use a helper function).
+  #    - If yes, reply with {:error, :already_joined} and don't change state.
+  # 2. If new:
+  #    a. Monitor the client process with Process.monitor(pid)
+  #    b. Add {pid, monitor_ref, username} to the clients MapSet
+  #    c. Create a system message: "#{username} has joined the chat"
+  #    d. Append the system message to history
+  #    e. Broadcast {:new_message, system_msg} to ALL clients (including the new one)
+  #    f. Reply with {:ok, old_history} (the history BEFORE the join message)
+  #
+  # Remember: `from` is {pid, tag} — you need the pid.
+  # Return: {:reply, response, new_state}
   @impl true
-  def handle_call({:join, username}, {pid, _tag}, state) do
-    if already_joined?(state.clients, pid) do
-      {:reply, {:error, :already_joined}, state}
-    else
-      # Monitor the client so we know if it crashes
-      ref = Process.monitor(pid)
-      client = {pid, ref, username}
-      new_clients = MapSet.put(state.clients, client)
-
-      # Notify everyone that a new user joined
-      system_msg = build_message("system", "#{username} has joined the chat")
-      new_history = state.history ++ [system_msg]
-      broadcast(new_clients, {:new_message, system_msg})
-
-      IO.puts("[Server] #{username} joined (#{inspect(pid)})")
-
-      {:reply, {:ok, state.history}, %{state | clients: new_clients, history: new_history}}
-    end
+  def handle_call({:join, _username}, _from, state) do
+    raise "TODO: implement handle_call {:join, username}"
+    {:reply, {:ok, []}, state}
   end
 
+  # TODO: Return the current message history.
+  #
+  # This one is simple — just reply with state.history.
+  # Return: {:reply, history, state}
   @impl true
   def handle_call(:get_history, _from, state) do
-    {:reply, state.history, state}
+    raise "TODO: implement handle_call :get_history"
+    {:reply, [], state}
   end
 
+  # TODO: Handle a client sending a message.
+  #
+  # 1. Find the client tuple by PID in the clients MapSet.
+  #    - If not found, ignore (return {:noreply, state}).
+  # 2. If found:
+  #    a. Build a message map with the client's username and the text.
+  #    b. Append it to history.
+  #    c. Broadcast {:new_message, message} to ALL clients.
+  #
+  # Return: {:noreply, new_state}
   @impl true
-  def handle_cast({:send_message, from_pid, text}, state) do
-    case find_client(state.clients, from_pid) do
-      nil ->
-        {:noreply, state}
-
-      {_pid, _ref, username} ->
-        message = build_message(username, text)
-        new_history = state.history ++ [message]
-        broadcast(state.clients, {:new_message, message})
-        {:noreply, %{state | history: new_history}}
-    end
+  def handle_cast({:send_message, _from_pid, _text}, state) do
+    raise "TODO: implement handle_cast {:send_message, from_pid, text}"
+    {:noreply, state}
   end
 
+  # TODO: Handle a client leaving gracefully.
+  #
+  # 1. Find the client tuple by PID.
+  #    - If not found, ignore.
+  # 2. If found:
+  #    a. Call Process.demonitor(ref, [:flush]) to stop monitoring.
+  #    b. Remove the client from the MapSet.
+  #    c. Create a system message: "#{username} has left the chat"
+  #    d. Append to history and broadcast to remaining clients.
+  #
+  # Return: {:noreply, new_state}
   @impl true
-  def handle_cast({:leave, pid}, state) do
-    case find_client(state.clients, pid) do
-      nil ->
-        {:noreply, state}
-
-      {_pid, ref, username} = client ->
-        Process.demonitor(ref, [:flush])
-        new_clients = MapSet.delete(state.clients, client)
-
-        system_msg = build_message("system", "#{username} has left the chat")
-        new_history = state.history ++ [system_msg]
-        broadcast(new_clients, {:new_message, system_msg})
-
-        IO.puts("[Server] #{username} left")
-
-        {:noreply, %{state | clients: new_clients, history: new_history}}
-    end
+  def handle_cast({:leave, _pid}, state) do
+    raise "TODO: implement handle_cast {:leave, pid}"
+    {:noreply, state}
   end
 
-  # When a monitored client process goes down, remove it from the client list.
-  # This is how we handle crashes — the :DOWN message arrives automatically
-  # because we called Process.monitor/1 when the client joined.
+  # TODO: Handle a monitored process going down (crash detection).
+  #
+  # When you call Process.monitor(pid), the BEAM will send this process a
+  # {:DOWN, ref, :process, pid, reason} message if that pid dies.
+  #
+  # 1. Find the client by PID.
+  #    - If not found, ignore.
+  # 2. If found:
+  #    a. Remove the client from the MapSet.
+  #    b. Create a system message: "#{username} disconnected"
+  #    c. Append to history and broadcast to remaining clients.
+  #
+  # Note: No need to demonitor — the monitor is automatically removed when
+  # the process dies.
+  #
+  # Return: {:noreply, new_state}
   @impl true
-  def handle_info({:DOWN, ref, :process, pid, _reason}, state) do
-    case find_client(state.clients, pid) do
-      nil ->
-        {:noreply, state}
-
-      {_pid, ^ref, username} = client ->
-        new_clients = MapSet.delete(state.clients, client)
-
-        system_msg = build_message("system", "#{username} disconnected")
-        new_history = state.history ++ [system_msg]
-        broadcast(new_clients, {:new_message, system_msg})
-
-        IO.puts("[Server] #{username} disconnected (process down)")
-
-        {:noreply, %{state | clients: new_clients, history: new_history}}
-    end
+  def handle_info({:DOWN, _ref, :process, _pid, _reason}, state) do
+    raise "TODO: implement handle_info :DOWN"
+    {:noreply, state}
   end
 
   # ---------------------------------------------------------------------------
-  # Private helpers
+  # Private helpers — YOUR TASK: implement these too
   # ---------------------------------------------------------------------------
 
-  defp broadcast(clients, message) do
-    Enum.each(clients, fn {pid, _ref, _username} ->
-      send(pid, message)
-    end)
+  # TODO: Send a message to all connected clients.
+  #
+  # Iterate over the clients MapSet and use `send(pid, message)` for each one.
+  # Each client tuple is {pid, _ref, _username}.
+  defp broadcast(_clients, _message) do
+    raise "TODO: implement broadcast/2"
   end
 
-  defp find_client(clients, pid) do
-    Enum.find(clients, fn {client_pid, _ref, _username} -> client_pid == pid end)
+  # TODO: Find a client tuple in the MapSet by PID.
+  #
+  # Use Enum.find/2 to search for a tuple where the first element matches the pid.
+  # Returns the tuple {pid, ref, username} or nil.
+  defp find_client(_clients, _pid) do
+    raise "TODO: implement find_client/2"
   end
 
-  defp already_joined?(clients, pid) do
-    find_client(clients, pid) != nil
+  # TODO: Check if a PID is already in the clients MapSet.
+  #
+  # Hint: just check if find_client returns non-nil.
+  defp already_joined?(_clients, _pid) do
+    raise "TODO: implement already_joined?/2"
   end
 
-  defp build_message(user, text) do
-    %{
-      user: user,
-      text: text,
-      timestamp: DateTime.utc_now()
-    }
+  # TODO: Build a message map.
+  #
+  # Return a map with three keys:
+  #   - :user -> the username string
+  #   - :text -> the message text string
+  #   - :timestamp -> DateTime.utc_now()
+  defp build_message(_user, _text) do
+    raise "TODO: implement build_message/2"
   end
 end
